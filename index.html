@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BSCAPSIBY</title>
+<style>
+body{font-family:Arial;background:#eef4ff;margin:0;padding:20px}
+.card{background:white;max-width:420px;margin:40px auto;padding:25px;border-radius:16px;box-shadow:0 4px 20px #0002}
+h1{color:#14532d;text-align:center}
+input,button{width:100%;padding:14px;margin:8px 0;border-radius:10px;border:1px solid #ccc;box-sizing:border-box;font-size:16px}
+button{background:#15803d;color:white;border:0;font-weight:bold}
+.blue{background:#2563eb}.red{background:#dc2626}
+a{display:block;text-align:center;margin-top:10px;color:#2563eb}
+#msg{text-align:center;color:#dc2626}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>BSCAPSIBY</h1>
+<p style="text-align:center">Mon bulletin de salaire</p>
+
+<div id="auth">
+<input id="nom" placeholder="Nom complet">
+<input id="matricule" placeholder="Matricule">
+<input id="email" type="email" placeholder="Email">
+<input id="pass" type="password" placeholder="Mot de passe">
+<button onclick="inscription()">Créer mon compte</button>
+<button class="blue" onclick="connexion()">Se connecter</button>
+</div>
+
+<div id="app" style="display:none">
+<p id="bienvenue"></p>
+<div id="bulletin">Chargement du bulletin...</div>
+<button class="red" onclick="deconnexion()">Se déconnecter</button>
+</div>
+
+<p id="msg"></p>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey:"AIzaSyAtVUOo7tWoJoZanJfUmdWexHZyAV3zZ_U",
+  authDomain:"bscapsiby-u41gbj.firebaseapp.com",
+  projectId:"bscapsiby-u41gbj",
+  storageBucket:"bscapsiby-u41gbj.firebasestorage.app",
+  messagingSenderId:"928617336613",
+  appId:"1:928617336613:web:94ed8065af4aca0bca14cc"
+});
+const auth=firebase.auth(), db=firebase.firestore();
+const $=id=>document.getElementById(id);
+
+async function inscription(){
+  try{
+    const r=await auth.createUserWithEmailAndPassword($("email").value,$("pass").value);
+    await db.collection("users").doc(r.user.uid).set({
+      nom:$("nom").value,
+      matricule:$("matricule").value.trim(),
+      email:$("email").value
+    });
+  }catch(e){$("msg").textContent=e.message}
+}
+async function connexion(){
+  try{await auth.signInWithEmailAndPassword($("email").value,$("pass").value)}
+  catch(e){$("msg").textContent="Email ou mot de passe incorrect"}
+}
+function deconnexion(){auth.signOut()}
+
+auth.onAuthStateChanged(async user=>{
+  $("auth").style.display=user?"none":"block";
+  $("app").style.display=user?"block":"none";
+  if(!user)return;
+  const u=await db.collection("users").doc(user.uid).get();
+  if(!u.exists){$("bulletin").textContent="Compte sans matricule. Contacte l'administration.";return}
+  const d=u.data();
+  $("bienvenue").textContent="Bonjour "+d.nom+" - Matricule : "+d.matricule;
+  const b=await db.collection("bulletins").doc(d.matricule).get();
+  if(!b.exists){$("bulletin").textContent="Ton bulletin n'est pas encore disponible.";return}
+  const pdf=b.data().pdfUrl;
+  $("bulletin").innerHTML='<a href="'+pdf+'" target="_blank"><button>Télécharger mon bulletin PDF</button></a>';
+});
+</script>
+</body>
+</html>
