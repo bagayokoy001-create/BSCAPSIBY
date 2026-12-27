@@ -1,0 +1,366 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BSCAPSIBY - CAP de Siby</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#eef4ff;margin:0;padding:15px;color:#1f2937}
+.card{background:white;max-width:650px;margin:25px auto;padding:22px;border-radius:16px;box-shadow:0 4px 20px #0002}
+h1{text-align:center;color:#14532d}
+h2{color:#14532d;font-size:20px}
+input,button{width:100%;padding:13px;margin:7px 0;border-radius:9px;border:1px solid #ccc;font-size:15px}
+button{background:#15803d;color:white;border:0;font-weight:bold;cursor:pointer}
+.blue{background:#2563eb}
+.red{background:#dc2626}
+.gray{background:#64748b}
+.item{background:#f1f5f9;padding:13px;margin:10px 0;border-radius:9px;overflow-wrap:anywhere}
+.hidden{display:none}
+small{color:#64748b}
+#msg{color:#dc2626;text-align:center;overflow-wrap:anywhere}
+a{color:#2563eb}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>BSCAPSIBY</h1>
+<p style="text-align:center">Gestion des bulletins de salaire<br>
+<strong>CAP de Siby - Mali</strong></p>
+
+<div id="auth">
+<h2>Connexion</h2>
+<input id="email" type="email" placeholder="Adresse e-mail">
+<input id="pass" type="password" placeholder="Mot de passe">
+<button onclick="connexion()">Se connecter</button>
+
+<hr>
+<h2>Créer un compte enseignant</h2>
+<input id="nom" placeholder="Nom complet">
+<input id="matricule" placeholder="Matricule">
+<input id="emailNew" type="email" placeholder="Adresse e-mail">
+<input id="passNew" type="password" placeholder="Mot de passe (6 caractères minimum)">
+<button class="blue" onclick="inscription()">Créer mon compte</button>
+</div>
+
+<div id="app" class="hidden">
+<p id="bienvenue"></p>
+
+<div id="admin" class="hidden">
+<hr>
+<h2>Espace administrateur</h2>
+
+<h3>Ajouter un enseignant</h3>
+<input id="nomEns" placeholder="Nom complet de l'enseignant">
+<input id="matEns" placeholder="Matricule">
+<input id="emailEns" type="email" placeholder="Email de l'enseignant">
+<input id="pdfEns" placeholder="Lien Google Drive du bulletin PDF">
+<button onclick="ajouterEnseignant()">Enregistrer l'enseignant</button>
+
+<hr>
+<h3>Liste des enseignants</h3>
+<div id="liste">Chargement...</div>
+</div>
+
+<div id="enseignant" class="hidden">
+<hr>
+<h2>Mon bulletin de salaire</h2>
+<div id="bulletin">Chargement...</div>
+</div>
+
+<button class="red" onclick="deconnexion()">Se déconnecter</button>
+</div>
+
+<p id="msg"></p>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<script>
+firebase.initializeApp({
+  apiKey:"AIzaSyAtVUOo7tWoJoZanJfUmdWexHZyAV3zZ_U",
+  authDomain:"bscapsiby-u41gbj.firebaseapp.com",
+  projectId:"bscapsiby-u41gbj",
+  storageBucket:"bscapsiby-u41gbj.firebasestorage.app",
+  messagingSenderId:"928617336613",
+  appId:"1:928617336613:web:94ed8065af4aca0bca14cc"
+});
+
+const auth=firebase.auth();
+const db=firebase.firestore();
+const $=id=>document.getElementById(id);
+
+// Adresse du seul administrateur autorisé
+const ADMIN="bagayokoy001@gmail.com";
+
+function message(t){
+  $("msg").textContent=t;
+}
+
+function lienPDF(url){
+  if(!url || !/^https:\/\/drive\.google\.com\//i.test(url)){
+    return "";
+  }
+  return url;
+}
+
+async function connexion(){
+  message("");
+  try{
+    await auth.signInWithEmailAndPassword(
+      $("email").value.trim(),
+      $("pass").value
+    );
+  }catch(e){
+    message("Connexion impossible : vérifie ton email et ton mot de passe.");
+  }
+}
+
+async function inscription(){
+  message("");
+  const nom=$("nom").value.trim();
+  const mat=$("matricule").value.trim();
+  const email=$("emailNew").value.trim().toLowerCase();
+  const pass=$("passNew").value;
+
+  if(!nom || !mat || !email || pass.length<6){
+    message("Remplis tous les champs. Le mot de passe doit avoir 6 caractères minimum.");
+    return;
+  }
+
+  try{
+    // L'enseignant doit avoir été préalablement enregistré par l'admin.
+    const ref=db.collection("enseignants").doc(mat);
+    const ens=await ref.get();
+
+    if(!ens.exists || (ens.data().email||"").toLowerCase()!==email){
+      message("Inscription refusée. Contacte l'administration pour faire enregistrer ton matricule et ton email.");
+      return;
+    }
+
+    const result=await auth.createUserWithEmailAndPassword(email,pass);
+
+    await db.collection("users").doc(result.user.uid).set({
+      nom:nom,
+      matricule:mat,
+      email:email
+    });
+
+  }catch(e){
+    message("Erreur d'inscription : "+e.message);
+  }
+}
+
+async function ajouterEnseignant(){
+  const nom=$("nomEns").value.trim();
+  const matricule=$("matEns").value.trim();
+  const email=$("emailEns").value.trim().toLowerCase();
+  const bulletin=$("pdfEns").value.trim();
+
+  if(!nom || !matricule || !email){
+    message("Nom, matricule et email obligatoires.");
+    return;
+  }
+
+  if(bulletin && !lienPDF(bulletin)){
+    message("Le lien doit être un lien Google Drive.");
+    return;
+  }
+
+  try{
+    await db.collection("enseignants").doc(matricule).set({
+      nom:nom,
+      matricule:matricule,
+      email:email,
+      bulletin:bulletin,
+      dateModification:firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    $("nomEns").value="";
+    $("matEns").value="";
+    $("emailEns").value="";
+    $("pdfEns").value="";
+    message("Enseignant enregistré avec succès.");
+    chargerListe();
+  }catch(e){
+    message("Erreur : "+e.message);
+  }
+}
+
+async function chargerListe(){
+  const zone=$("liste");
+  zone.textContent="Chargement...";
+
+  try{
+    const snap=await db.collection("enseignants").get();
+    zone.innerHTML="";
+
+    if(snap.empty){
+      zone.textContent="Aucun enseignant enregistré.";
+      return;
+    }
+
+    snap.forEach(doc=>{
+      const d=doc.data();
+      const div=document.createElement("div");
+      div.className="item";
+
+      const titre=document.createElement("strong");
+      titre.textContent=d.nom||"Sans nom";
+      div.appendChild(titre);
+
+      const infos=document.createElement("p");
+      infos.textContent="Matricule : "+doc.id+" | "+(d.email||"");
+      div.appendChild(infos);
+
+      const edit=document.createElement("button");
+      edit.className="blue";
+      edit.textContent="Modifier";
+      edit.onclick=()=>modifierEnseignant(doc.id,d);
+      div.appendChild(edit);
+
+      const del=document.createElement("button");
+      del.className="red";
+      del.textContent="Supprimer";
+      del.onclick=()=>supprimerEnseignant(doc.id);
+      div.appendChild(del);
+
+      zone.appendChild(div);
+    });
+  }catch(e){
+    zone.textContent="Impossible de charger la liste : "+e.message;
+  }
+}
+
+async function modifierEnseignant(id,d){
+  const nom=prompt("Nom complet :",d.nom||"");
+  if(nom===null)return;
+  const email=prompt("Adresse email :",d.email||"");
+  if(email===null)return;
+  const bulletin=prompt("Lien du bulletin PDF :",d.bulletin||"");
+  if(bulletin===null)return;
+
+  if(bulletin && !lienPDF(bulletin)){
+    message("Lien Google Drive invalide.");
+    return;
+  }
+
+  try{
+    await db.collection("enseignants").doc(id).update({
+      nom:nom.trim(),
+      email:email.trim().toLowerCase(),
+      bulletin:bulletin.trim(),
+      dateModification:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    message("Modification enregistrée.");
+    chargerListe();
+  }catch(e){
+    message("Erreur : "+e.message);
+  }
+}
+
+async function supprimerEnseignant(id){
+  if(!confirm("Supprimer la fiche de cet enseignant ?"))return;
+
+  try{
+    await db.collection("enseignants").doc(id).delete();
+    message("Fiche supprimée.");
+    chargerListe();
+  }catch(e){
+    message("Erreur : "+e.message);
+  }
+}
+
+async function chargerBulletin(user){
+  const zone=$("bulletin");
+  zone.textContent="Chargement du bulletin...";
+
+  try{
+    const u=await db.collection("users").doc(user.uid).get();
+
+    if(!u.exists){
+      zone.textContent="Compte non enregistré. Contacte l'administration.";
+      return;
+    }
+
+    const d=u.data();
+    const ens=await db.collection("enseignants").doc(d.matricule).get();
+
+    if(!ens.exists){
+      zone.textContent="Fiche enseignant introuvable. Contacte l'administration.";
+      return;
+    }
+
+    const url=lienPDF(ens.data().bulletin);
+
+    if(!url){
+      zone.textContent="Ton bulletin n'est pas encore disponible.";
+      return;
+    }
+
+    const lien=document.createElement("a");
+    lien.href=url;
+    lien.target="_blank";
+    lien.rel="noopener noreferrer";
+    lien.textContent="Ouvrir mon bulletin PDF";
+
+    const bouton=document.createElement("button");
+    bouton.textContent="Consulter mon bulletin";
+    bouton.onclick=()=>window.open(url,"_blank","noopener");
+
+    zone.innerHTML="";
+    zone.appendChild(bouton);
+    zone.appendChild(document.createElement("br"));
+    zone.appendChild(lien);
+
+    const info=document.createElement("p");
+    info.textContent="Matricule : "+d.matricule;
+    zone.appendChild(info);
+
+  }catch(e){
+    zone.textContent="Erreur de chargement du bulletin.";
+  }
+}
+
+function deconnexion(){
+  auth.signOut();
+}
+
+auth.onAuthStateChanged(async user=>{
+  $("auth").classList.toggle("hidden",!!user);
+  $("app").classList.toggle("hidden",!user);
+
+  if(!user)return;
+
+  $("admin").classList.add("hidden");
+  $("enseignant").classList.add("hidden");
+
+  const email=(user.email||"").toLowerCase();
+
+  if(email===ADMIN){
+    $("bienvenue").textContent="Bienvenue dans votre espace administrateur.";
+    $("admin").classList.remove("hidden");
+    await chargerListe();
+
+    // Créer le profil admin si nécessaire.
+    const ref=db.collection("users").doc(user.uid);
+    const profil=await ref.get();
+    if(!profil.exists){
+      await ref.set({
+        nom:"Youssouf Bagayoko",
+        matricule:"0159191Z",
+        email:email
+      });
+    }
+  }else{
+    $("bienvenue").textContent="Bienvenue dans votre espace enseignant.";
+    $("enseignant").classList.remove("hidden");
+    await chargerBulletin(user);
+  }
+});
+</script>
+</body>
+</html>
